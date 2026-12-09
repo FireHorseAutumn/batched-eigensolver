@@ -87,6 +87,16 @@ Benchmark: `./build/bench_eig` (writes `data/eig_gpu_bench.json`).
 - `data/eig_gpu_bench.json`: raw per-repetition timings and full
   device/toolchain metadata.
 
+## Future directions / restart
+
+- **Activation:** owner review must select a concrete reuse need or explicitly
+  charter an experiment; the named phase-cost attacks are not an active queue.
+- **Next action:** decide whether to reuse the solver and its gates or scope
+  one of those attacks as a separate measured study.
+- **First gate:** CTest 3/3 with the CPU/GPU correctness and determinism
+  checks, then reproduction of the selected recorded baseline before new
+  timing claims.
+
 ## Deeper reading
 
 - `docs/RUNGS.md`: the full record: solver design, oracle ensembles,
