@@ -270,7 +270,9 @@ replaces differed only within drift, ratios moved <= 0.03x):
 - This is the convergence-variance hypothesis measured: early
   termination across k-points, the property the vendor batched call
   lacks, is worth 22-24% end to end on top of the round-3 state.
-- The MAGMA 2.5x factor remains unreached.
+- The best measured subspace speedup is 1.67x. No comparison against
+  other eigensolver approaches is claimed beyond the recorded cuSOLVER
+  baseline.
 - The unpinned round-4 statement read 1.21-1.67x across all nine cells.
   The governor-pinned idle-machine rerun confirmed it: same win/loss
   pattern, ratios within drift. The drift caveat is lifted for the

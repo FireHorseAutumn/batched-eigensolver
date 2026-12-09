@@ -10,13 +10,10 @@ Direct extension of the tight-binding spine in
 ## Vendor gap
 
 cuSOLVER's batched eigensolver is generic: host overhead per batch
-element and no early termination for converged problems. MAGMA's 2025
-masked early-exit result showed a 2.5x factor over cuSOLVER is
-available. The subspace-iteration variant here beats the vendor batched
-call at all nine measured cells, with per-matrix convergence exit
-supplying the early termination the vendor lacks. The 2.5x factor is
-not reached; the headroom claim is now partially measured rather than
-hypothetical.
+element and no early termination for converged problems. The
+subspace-iteration variant here beats the vendor batched call at all
+nine measured cells, with per-matrix convergence exit supplying the
+early termination the vendor lacks.
 
 ## Status
 
@@ -61,7 +58,9 @@ k-points contributes the final 22-24%.
 - The straightforward block-per-matrix port loses to the vendor batched
   call at every measured point (0.41-0.69x). Only the subspace-iteration
   variant with per-matrix convergence exit wins.
-- MAGMA's 2.5x factor remains unreached.
+- The best measured subspace speedup is 1.67x. No comparison against
+  other eigensolver approaches is claimed beyond the recorded cuSOLVER
+  baseline.
 - Consumer laptop GPU, FP64-starved. The headline table is a
   governor-pinned idle-machine rerun; the unpinned table it replaced
   differed only within drift (ratios moved <= 0.03x).
