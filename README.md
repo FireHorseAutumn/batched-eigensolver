@@ -1,102 +1,48 @@
 # batched-eigensolver
 
-Batched diagonalization of many small (32-128) Hermitian matrices, one
-per k-point of a tight-binding or Bogoliubov-de Gennes Hamiltonian: the
-workhorse under every BdG calculation, including topological, moiré, and
-twisted-cuprate band structures and Majorana local-DOS calculations.
-Direct extension of the tight-binding spine in
-[kpm-tightbinding](https://github.com/FireHorseAutumn/kpm-tightbinding).
+One small eigensolve is cheap. A band-structure calculation may need thousands of them, one for each momentum point. This repository solves that batch problem for symmetric real matrices of size 32 to 128: their eigenvalues give energy levels and their eigenvectors describe the corresponding states.
 
-## Vendor gap
+The library contains a dependency-free FP64 CPU implementation and two CUDA paths. The subspace-iteration CUDA path stops individual matrices when they converge instead of making the whole batch wait for the slowest problem. Every result is checked against the CPU solver.
 
-cuSOLVER's batched eigensolver is generic: host overhead per batch
-element and no early termination for converged problems. The
-subspace-iteration variant here beats the vendor batched call at all
-nine measured cells, with per-matrix convergence exit supplying the
-early termination the vendor lacks.
+## Measured against cuSOLVER
 
-## Status
+The subspace-iteration CUDA path won all nine measured matrix-size and batch-size combinations against `cusolverDnXsyevBatched`, from **1.20x to 1.67x faster**. Timings below are wall-clock medians in milliseconds on an RTX 5060 Laptop GPU with CUDA 13.2. Each case passed the numerical checks before timing.
 
-- CTest 3/3, both GPU paths gated against the CPU reference on every
-  ensemble, run-to-run bitwise deterministic.
-- Headline table recorded governor-pinned on an idle machine: NVIDIA
-  RTX 5060 Laptop GPU (sm_120, 26 SMs), nvcc 13.2.51 (g++-15 host).
+| Matrix size | Batch | Subspace CUDA | cuSOLVER batched | Speedup |
+|--:|--:|--:|--:|--:|
+| 32 | 64 | 1.9 ms | 2.3 ms | 1.20x |
+| 64 | 1024 | 89.2 ms | 149.2 ms | 1.67x |
+| 128 | 1024 | 529.7 ms | 793.6 ms | 1.50x |
 
-## Headline: subspace variant vs cusolverDnXsyevBatched
+The [full nine-cell table and repetition data](docs/RUNGS.md) include the other sizes. Raw timings and machine metadata are in [`data/eig_gpu_bench.json`](data/eig_gpu_bench.json).
 
-Wall medians (ms), GUE ensembles, median of 11 reps, every case gated
-GPU-vs-CPU at 1e-12*||H||_F before timing:
+The straightforward block-per-matrix CUDA port lost to cuSOLVER at every measured point. The win comes from the subspace algorithm and per-matrix convergence exit, not from moving an unchanged algorithm to the GPU. These measurements do not establish a crossover on other GPUs or against other eigensolver algorithms.
 
-| n | batch | per-vector | subspace | vendor batched | subs vs vendor |
-|--:|--:|--:|--:|--:|--:|
-| 32 | 64 | 5.1 | 1.9 | 2.3 | 1.20x |
-| 32 | 256 | 13.7 | 5.3 | 7.2 | 1.38x |
-| 32 | 1024 | 54.4 | 20.4 | 28.6 | 1.40x |
-| 64 | 64 | 21.6 | 7.8 | 10.0 | 1.28x |
-| 64 | 256 | 58.4 | 23.1 | 37.4 | 1.62x |
-| 64 | 1024 | 231.6 | 89.2 | 149.2 | 1.67x |
-| 128 | 64 | 100.3 | 41.5 | 53.0 | 1.28x |
-| 128 | 256 | 278.5 | 140.8 | 198.9 | 1.41x |
-| 128 | 1024 | 1094.9 | 529.7 | 793.6 | 1.50x |
+## Numerical checks
 
-All nine cells won, every spread disjoint. The convergence exit across
-k-points contributes the final 22-24%.
+- Worst GPU-versus-CPU eigenvalue disagreement: `2.3e-15`, against a tolerance of `1e-12 * max(1, ||H||_F)`.
+- Worst measured eigenvalue, residual, and orthonormality errors: `1.4e-15`, `9.1e-16`, and `1.8e-15`, relative where stated.
+- Repeated runs are bitwise deterministic for each path.
+- A zigzag graphene ribbon test recovers the exact spectrum at `k=pi`, including edge modes and chiral pairing.
 
-## Key numbers
-
-- Worst-case gate measurements: eigenvalues 1.4e-15, residuals 9.1e-16,
-  orthonormality 1.8e-15 (relative where stated), about 100x inside
-  tolerance.
-- GPU-vs-CPU agreement at worst 2.3e-15 against a 1e-12*max(1, ||H||_F)
-  gate; benchmark runs gated at 1e-12*||H||_F, worst observed 3.4e-16.
-- Zigzag graphene ribbon physics check: the exact k = pi spectrum is
-  recovered, edge modes at 2e-24, dimer levels at 9e-16, chiral pairing
-  at 9e-16.
-
-## Honest limits
-
-- The straightforward block-per-matrix port loses to the vendor batched
-  call at every measured point (0.41-0.69x). Only the subspace-iteration
-  variant with per-matrix convergence exit wins.
-- The best measured subspace speedup is 1.67x. No comparison against
-  other eigensolver approaches is claimed beyond the recorded cuSOLVER
-  baseline.
-- Consumer laptop GPU, FP64-starved. The headline table is a
-  governor-pinned idle-machine rerun; the unpinned table it replaced
-  differed only within drift (ratios moved <= 0.03x).
-- The remaining losses are measured phase costs with named attacks
-  (blocked Householder, warp-parallel pivoted tridiagonal solve).
+The implementation is header-only. Eigen is used by the tests as an independent reference, not by the solver itself.
 
 ## Build and test
 
+Requires CMake, a CUDA toolchain, and Eigen3.
+
 ```bash
-cmake -B build && cmake --build build -j && ctest --test-dir build
+cmake -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+ctest --test-dir build --output-on-failure
+./build/bench_eig
 ```
 
-Benchmark: `./build/bench_eig` (writes `data/eig_gpu_bench.json`).
+The benchmark writes `data/eig_gpu_bench.json`.
 
-## Repository layout
+## Code and documentation
 
-- `include/beig/hermitian_eig.hpp`: header-only, dependency-free FP64
-  solver; batch API `solve_batch`, bitwise reproducible per item.
-- `include/beig/hermitian_eig_gpu.cuh`: one thread block per matrix;
-  `eig2_batch_kernel` / `solve_batch_gpu2` is the subspace variant.
-- `tests/`: Eigen oracle harness, graphene-ribbon physics checks, GPU
-  gate; `benchmarks/bench_phases.cu` is the stop-after-phase probe.
-- `data/eig_gpu_bench.json`: raw per-repetition timings and full
-  device/toolchain metadata.
-
-## Future directions / restart
-
-- **Activation:** owner review must select a concrete reuse need or explicitly
-  charter an experiment; the named phase-cost attacks are not an active queue.
-- **Next action:** decide whether to reuse the solver and its gates or scope
-  one of those attacks as a separate measured study.
-- **First gate:** CTest 3/3 with the CPU/GPU correctness and determinism
-  checks, then reproduction of the selected recorded baseline before new
-  timing claims.
-
-## Deeper reading
-
-- `docs/RUNGS.md`: the full record: solver design, oracle ensembles,
-  every attack round with its table, phase probes, caveats.
+- `include/beig/hermitian_eig.hpp`: CPU and batch API.
+- `include/beig/hermitian_eig_gpu.cuh`: CUDA solvers; `solve_batch_gpu2` selects the subspace variant.
+- `tests/`: CPU, GPU, determinism, and graphene checks.
+- [docs/RUNGS.md](docs/RUNGS.md): derivation, oracle ensembles, all timing tables, phase measurements, and rejected designs.
